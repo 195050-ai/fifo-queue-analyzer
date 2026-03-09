@@ -1,0 +1,1187 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FIFO Queue Analyzer — Análisis Completo de Cola FIFO</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600;700&family=Bebas+Neue&family=DM+Sans:wght@300;400;500;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:        #0c0e0a;
+  --surface:   #131610;
+  --surface2:  #1b1f17;
+  --surface3:  #232820;
+  --border:    #2a2f26;
+  --green:     #7fff47;
+  --green-dim: #4db52e;
+  --amber:     #ffb830;
+  --red:       #ff4f4f;
+  --blue:      #38bdf8;
+  --purple:    #c084fc;
+  --text:      #dde8d0;
+  --text-dim:  #6b7a5e;
+  --glow-g:    0 0 24px rgba(127,255,71,0.35);
+  --glow-a:    0 0 24px rgba(255,184,48,0.35);
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'DM Sans', sans-serif;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* Scanline overlay */
+body::after {
+  content:'';
+  position:fixed;inset:0;
+  background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.08) 2px, rgba(0,0,0,0.08) 4px);
+  pointer-events:none;z-index:9999;
+}
+
+/* Dot grid bg */
+body::before {
+  content:'';
+  position:fixed;inset:0;
+  background-image: radial-gradient(circle, rgba(127,255,71,0.07) 1px, transparent 1px);
+  background-size: 28px 28px;
+  pointer-events:none;z-index:0;
+}
+
+/* ── HEADER ── */
+header {
+  position:relative;z-index:10;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:18px 48px;
+  border-bottom:1px solid var(--border);
+  background:rgba(12,14,10,0.95);
+  backdrop-filter:blur(12px);
+}
+.logo {
+  display:flex;align-items:center;gap:14px;
+}
+.logo-icon {
+  font-family:'Bebas Neue',cursive;
+  font-size:28px;letter-spacing:2px;
+  color:var(--bg);
+  background:var(--green);
+  padding:4px 12px 2px;
+  clip-path:polygon(8px 0%,100% 0%,calc(100% - 8px) 100%,0% 100%);
+}
+.logo-name {
+  font-family:'Bebas Neue',cursive;
+  font-size:26px;letter-spacing:3px;
+  color:var(--text);
+}
+.logo-name span { color:var(--green); }
+.header-tag {
+  font-family:'IBM Plex Mono',monospace;
+  font-size:11px;letter-spacing:2px;
+  color:var(--green-dim);
+  border:1px solid var(--green-dim);
+  padding:4px 14px;border-radius:2px;
+}
+
+/* ── MAIN LAYOUT ── */
+.wrap {
+  position:relative;z-index:10;
+  max-width:1560px;margin:0 auto;
+  padding:32px 48px;
+}
+
+/* ── THEORY BOX ── */
+.theory-strip {
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-left:3px solid var(--green);
+  border-radius:4px;
+  padding:18px 24px;
+  margin-bottom:28px;
+  display:grid;
+  grid-template-columns:1fr 1fr 1fr 1fr;
+  gap:24px;
+}
+.th-item {}
+.th-label {
+  font-family:'IBM Plex Mono',monospace;
+  font-size:10px;letter-spacing:2px;
+  color:var(--text-dim);text-transform:uppercase;
+  margin-bottom:4px;
+}
+.th-val {
+  font-family:'IBM Plex Mono',monospace;
+  font-size:18px;font-weight:700;
+  color:var(--green);
+}
+.th-sub { font-size:12px;color:var(--text-dim);margin-top:2px; }
+
+/* ── CONTROLS ── */
+.controls {
+  display:grid;
+  grid-template-columns:1fr 1fr 1fr auto auto;
+  gap:14px;align-items:end;
+  margin-bottom:28px;
+}
+.ctrl-group { display:flex;flex-direction:column;gap:6px; }
+.ctrl-label {
+  font-family:'IBM Plex Mono',monospace;
+  font-size:10px;letter-spacing:2px;text-transform:uppercase;
+  color:var(--text-dim);
+}
+.ctrl-input, .ctrl-select {
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:4px;
+  color:var(--text);
+  font-family:'IBM Plex Mono',monospace;
+  font-size:13px;
+  padding:11px 14px;
+  outline:none;
+  transition:border-color .2s, box-shadow .2s;
+  width:100%;
+}
+.ctrl-input:focus,.ctrl-select:focus {
+  border-color:var(--green);
+  box-shadow:0 0 0 2px rgba(127,255,71,0.12);
+}
+.ctrl-select option { background:var(--surface2); }
+
+.btn {
+  font-family:'IBM Plex Mono',monospace;
+  font-size:12px;font-weight:600;
+  letter-spacing:1px;
+  border:none;border-radius:4px;
+  cursor:pointer;
+  padding:12px 22px;
+  transition:all .2s;
+  white-space:nowrap;
+}
+.btn-enqueue {
+  background:var(--green);color:var(--bg);
+}
+.btn-enqueue:hover { box-shadow:var(--glow-g);transform:translateY(-1px); }
+
+.btn-dequeue {
+  background:var(--amber);color:var(--bg);
+}
+.btn-dequeue:hover { box-shadow:var(--glow-a);transform:translateY(-1px); }
+
+.btn-sim {
+  background:var(--surface2);
+  color:var(--text);
+  border:1px solid var(--border);
+}
+.btn-sim:hover { border-color:var(--green);color:var(--green); }
+
+.btn-reset {
+  background:transparent;
+  color:var(--red);
+  border:1px solid var(--red);
+  padding:12px 18px;
+}
+.btn-reset:hover { background:rgba(255,79,79,0.1); }
+
+/* ── DASHBOARD GRID ── */
+.dashboard {
+  display:grid;
+  grid-template-columns:1fr 320px;
+  gap:20px;
+}
+
+/* ── QUEUE VISUALIZER ── */
+.queue-panel {
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:6px;
+  overflow:hidden;
+}
+.panel-header {
+  padding:16px 22px;
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;
+}
+.panel-title {
+  font-family:'Bebas Neue',cursive;
+  font-size:20px;letter-spacing:2px;
+  color:var(--text);
+}
+.queue-size-badge {
+  font-family:'IBM Plex Mono',monospace;
+  font-size:12px;
+  color:var(--green);
+  border:1px solid var(--green);
+  padding:3px 12px;border-radius:2px;
+}
+
+/* Queue visual track */
+.queue-track {
+  padding:28px 24px;
+  min-height:160px;
+  display:flex;
+  align-items:center;
+  gap:0;
+  overflow-x:auto;
+  position:relative;
+  background: linear-gradient(180deg, var(--surface) 0%, var(--surface2) 100%);
+}
+.queue-track::before {
+  content:'FRONT';
+  position:absolute;left:24px;top:8px;
+  font-family:'IBM Plex Mono',monospace;
+  font-size:9px;letter-spacing:3px;
+  color:var(--green-dim);
+}
+.queue-track::after {
+  content:'REAR';
+  position:absolute;right:24px;top:8px;
+  font-family:'IBM Plex Mono',monospace;
+  font-size:9px;letter-spacing:3px;
+  color:var(--amber);
+}
+
+.queue-empty {
+  margin:auto;
+  font-family:'IBM Plex Mono',monospace;
+  font-size:13px;
+  color:var(--text-dim);
+  letter-spacing:2px;
+  text-align:center;
+}
+
+.queue-node {
+  display:flex;flex-direction:column;align-items:center;
+  flex-shrink:0;
+  animation: slideIn .35s cubic-bezier(.34,1.56,.64,1);
+}
+@keyframes slideIn {
+  from { opacity:0;transform:translateX(30px) scale(0.8); }
+  to   { opacity:1;transform:translateX(0) scale(1); }
+}
+.queue-node.dequeuing {
+  animation: slideOut .3s ease forwards;
+}
+@keyframes slideOut {
+  to { opacity:0;transform:translateX(-30px) scale(0.8); }
+}
+
+.node-box {
+  width:72px;height:72px;
+  background:var(--surface3);
+  border:2px solid var(--border);
+  border-radius:4px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  position:relative;
+  transition:border-color .2s;
+}
+.node-box.is-front {
+  border-color:var(--green);
+  box-shadow:0 0 12px rgba(127,255,71,0.25);
+}
+.node-box.is-rear {
+  border-color:var(--amber);
+  box-shadow:0 0 12px rgba(255,184,48,0.25);
+}
+.node-val {
+  font-family:'IBM Plex Mono',monospace;
+  font-size:20px;font-weight:700;
+  color:var(--text);
+}
+.node-idx {
+  font-family:'IBM Plex Mono',monospace;
+  font-size:9px;color:var(--text-dim);
+  margin-top:2px;
+}
+.node-ptr {
+  position:absolute;top:-20px;
+  font-family:'IBM Plex Mono',monospace;
+  font-size:9px;letter-spacing:1px;
+  padding:2px 6px;border-radius:2px;
+}
+.ptr-front { background:var(--green);color:var(--bg); }
+.ptr-rear  { background:var(--amber);color:var(--bg); }
+
+.node-arrow {
+  width:28px;height:2px;
+  background:var(--border);
+  position:relative;flex-shrink:0;
+  margin:0 -1px;
+}
+.node-arrow::after {
+  content:'';
+  position:absolute;right:-6px;top:-4px;
+  border:5px solid transparent;
+  border-left:8px solid var(--border);
+}
+
+/* Pointer row */
+.pointer-row {
+  padding:10px 24px 16px;
+  display:flex;gap:24px;
+  border-top:1px solid var(--border);
+  background:var(--surface2);
+}
+.ptr-item {
+  display:flex;align-items:center;gap:8px;
+  font-family:'IBM Plex Mono',monospace;font-size:12px;
+}
+.ptr-dot { width:8px;height:8px;border-radius:50%; }
+
+/* Log */
+.log-panel {
+  padding:14px 22px;
+  border-top:1px solid var(--border);
+  max-height:140px;overflow-y:auto;
+}
+.log-panel::-webkit-scrollbar { width:4px; }
+.log-panel::-webkit-scrollbar-thumb { background:var(--border);border-radius:2px; }
+.log-entry {
+  font-family:'IBM Plex Mono',monospace;
+  font-size:11px;
+  padding:3px 0;
+  border-bottom:1px solid rgba(42,47,38,0.5);
+  display:flex;gap:10px;align-items:center;
+}
+.log-entry:last-child { border-bottom:none; }
+.log-time { color:var(--text-dim);min-width:55px; }
+.log-op   { min-width:80px; }
+.log-op.enq { color:var(--green); }
+.log-op.deq { color:var(--amber); }
+.log-op.err { color:var(--red); }
+.log-msg  { color:var(--text-dim); }
+
+/* ── RIGHT METRICS ── */
+.metrics-col { display:flex;flex-direction:column;gap:16px; }
+
+.metric-card {
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:6px;
+  padding:16px 18px;
+}
+.mc-title {
+  font-family:'IBM Plex Mono',monospace;
+  font-size:9px;letter-spacing:3px;text-transform:uppercase;
+  color:var(--text-dim);margin-bottom:14px;
+}
+.mc-row {
+  display:flex;justify-content:space-between;align-items:center;
+  padding:7px 0;
+  border-bottom:1px solid rgba(42,47,38,0.6);
+}
+.mc-row:last-child { border-bottom:none; }
+.mc-key { font-size:12px;color:var(--text-dim); }
+.mc-val {
+  font-family:'IBM Plex Mono',monospace;
+  font-size:13px;font-weight:600;
+  color:var(--text);
+}
+.mc-val.g { color:var(--green); }
+.mc-val.a { color:var(--amber); }
+.mc-val.r { color:var(--red);   }
+.mc-val.b { color:var(--blue);  }
+.mc-val.p { color:var(--purple);}
+
+/* Big stat */
+.big-stats {
+  display:grid;grid-template-columns:1fr 1fr;gap:10px;
+  margin-bottom:14px;
+}
+.big-stat {
+  background:var(--surface2);
+  border-radius:4px;
+  padding:12px;text-align:center;
+}
+.big-stat .num {
+  font-family:'IBM Plex Mono',monospace;
+  font-size:26px;font-weight:700;
+  color:var(--green);
+  display:block;
+}
+.big-stat .lbl {
+  font-family:'IBM Plex Mono',monospace;
+  font-size:9px;letter-spacing:2px;
+  color:var(--text-dim);text-transform:uppercase;
+  margin-top:2px;display:block;
+}
+
+/* Complexity badge */
+.cx-grid {
+  display:grid;grid-template-columns:1fr 1fr;gap:8px;
+  margin-bottom:12px;
+}
+.cx-box {
+  background:var(--surface2);
+  border-radius:4px;padding:10px;text-align:center;
+}
+.cx-op { font-size:10px;color:var(--text-dim);margin-bottom:4px; }
+.cx-val {
+  font-family:'IBM Plex Mono',monospace;
+  font-size:15px;font-weight:700;
+}
+
+/* Utilization bar */
+.util-bar-wrap {
+  margin-top:8px;
+}
+.util-label-row {
+  display:flex;justify-content:space-between;
+  font-family:'IBM Plex Mono',monospace;font-size:11px;
+  color:var(--text-dim);margin-bottom:6px;
+}
+.util-track {
+  height:10px;
+  background:var(--surface2);
+  border-radius:2px;overflow:hidden;
+}
+.util-fill {
+  height:100%;border-radius:2px;
+  background:linear-gradient(90deg, var(--green-dim), var(--green));
+  transition:width .5s ease;
+}
+
+/* Throughput chart */
+.tp-chart {
+  display:flex;align-items:flex-end;gap:3px;
+  height:60px;
+  margin-top:8px;
+}
+.tp-bar {
+  flex:1;
+  border-radius:2px 2px 0 0;
+  background:var(--green-dim);
+  transition:height .3s ease;
+  min-height:2px;
+}
+.tp-bar.enq { background:var(--green-dim); }
+.tp-bar.deq { background:var(--amber); }
+
+/* Operations history table */
+.ops-table {
+  margin-top:20px;
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:6px;
+  overflow:hidden;
+}
+.ops-table-header {
+  padding:14px 20px;
+  border-bottom:1px solid var(--border);
+  font-family:'Bebas Neue',cursive;
+  font-size:18px;letter-spacing:2px;
+  display:flex;align-items:center;gap:10px;
+}
+.ops-table-header .dot { width:8px;height:8px;border-radius:50%;background:var(--green); }
+table { width:100%;border-collapse:collapse; }
+th {
+  padding:10px 16px;text-align:left;
+  font-family:'IBM Plex Mono',monospace;
+  font-size:9px;letter-spacing:2px;text-transform:uppercase;
+  color:var(--text-dim);
+  background:var(--surface2);
+  border-bottom:1px solid var(--border);
+}
+td {
+  padding:10px 16px;
+  font-family:'IBM Plex Mono',monospace;font-size:12px;
+  border-bottom:1px solid rgba(42,47,38,0.4);
+}
+tr:last-child td { border-bottom:none; }
+tr:hover td { background:rgba(127,255,71,0.03); }
+td:first-child { color:var(--text-dim); }
+.td-enq { color:var(--green); }
+.td-deq { color:var(--amber); }
+.td-err { color:var(--red); }
+
+/* State indicator */
+.state-pill {
+  display:inline-block;
+  font-family:'IBM Plex Mono',monospace;font-size:10px;
+  padding:3px 10px;border-radius:20px;letter-spacing:1px;
+}
+.state-ok   { background:rgba(127,255,71,0.15);color:var(--green); }
+.state-warn { background:rgba(255,184,48,0.15);color:var(--amber); }
+.state-err  { background:rgba(255,79,79,0.15);color:var(--red); }
+
+/* Sim progress */
+.sim-progress {
+  margin-top:20px;
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:6px;
+  padding:16px 20px;
+  display:none;
+}
+.sim-bar-wrap { height:8px;background:var(--surface2);border-radius:4px;overflow:hidden;margin-top:8px; }
+.sim-bar-fill {
+  height:100%;border-radius:4px;
+  background:linear-gradient(90deg,var(--green-dim),var(--green));
+  transition:width .3s;
+}
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">FIFO</div>
+    <div class="logo-name">Queue <span>Analyzer</span></div>
+  </div>
+  <div class="header-tag">ANÁLISIS COMPLETO DE COLA FIFO</div>
+</header>
+
+<div class="wrap">
+
+  <!-- THEORY STRIP -->
+  <div class="theory-strip">
+    <div class="th-item">
+      <div class="th-label">Tipo de Estructura</div>
+      <div class="th-val">QUEUE</div>
+      <div class="th-sub">First In, First Out</div>
+    </div>
+    <div class="th-item">
+      <div class="th-label">Complejidad Temporal</div>
+      <div class="th-val">O(1)</div>
+      <div class="th-sub">Enqueue y Dequeue</div>
+    </div>
+    <div class="th-item">
+      <div class="th-label">Complejidad Espacial</div>
+      <div class="th-val">O(n)</div>
+      <div class="th-sub">n = elementos en cola</div>
+    </div>
+    <div class="th-item">
+      <div class="th-label">Implementación</div>
+      <div class="th-val">Linked</div>
+      <div class="th-sub">Lista enlazada con FRONT/REAR</div>
+    </div>
+  </div>
+
+  <!-- CONTROLS -->
+  <div class="controls">
+    <div class="ctrl-group">
+      <div class="ctrl-label">Valor a Encolar</div>
+      <input class="ctrl-input" id="inputVal" type="text" placeholder="Ej: 42, ABC, X1..." maxlength="6">
+    </div>
+    <div class="ctrl-group">
+      <div class="ctrl-label">Capacidad Máxima</div>
+      <select class="ctrl-select" id="maxCap">
+        <option value="5">5 elementos</option>
+        <option value="8" selected>8 elementos</option>
+        <option value="12">12 elementos</option>
+        <option value="16">16 elementos</option>
+        <option value="999">Sin límite</option>
+      </select>
+    </div>
+    <div class="ctrl-group">
+      <div class="ctrl-label">Simulación Rápida</div>
+      <select class="ctrl-select" id="simType">
+        <option value="random10">10 ops aleatorias</option>
+        <option value="random20">20 ops aleatorias</option>
+        <option value="fill">Llenar cola completa</option>
+        <option value="stress">Stress test (50 ops)</option>
+      </select>
+    </div>
+    <button class="btn btn-enqueue" onclick="enqueue()">▼ ENQUEUE</button>
+    <button class="btn btn-dequeue" onclick="dequeue()">▲ DEQUEUE</button>
+  </div>
+
+  <div style="display:flex;gap:12px;margin-bottom:28px;">
+    <button class="btn btn-sim" onclick="runSimulation()">⟳ SIMULAR</button>
+    <button class="btn btn-reset" onclick="resetQueue()">✕ RESET</button>
+  </div>
+
+  <!-- DASHBOARD -->
+  <div class="dashboard">
+
+    <!-- LEFT -->
+    <div>
+      <!-- Queue Visual -->
+      <div class="queue-panel">
+        <div class="panel-header">
+          <div class="panel-title">VISUALIZACIÓN DE COLA</div>
+          <div class="queue-size-badge" id="sizeBadge">SIZE: 0</div>
+        </div>
+
+        <div class="queue-track" id="queueTrack">
+          <div class="queue-empty" id="emptyMsg">[ COLA VACÍA — Ingresa elementos para comenzar ]</div>
+        </div>
+
+        <div class="pointer-row">
+          <div class="ptr-item">
+            <div class="ptr-dot" style="background:var(--green)"></div>
+            <span style="font-size:10px;letter-spacing:1px;">FRONT →</span>
+            <span id="frontVal" style="color:var(--green);font-weight:600;">NULL</span>
+          </div>
+          <div class="ptr-item">
+            <div class="ptr-dot" style="background:var(--amber)"></div>
+            <span style="font-size:10px;letter-spacing:1px;">REAR →</span>
+            <span id="rearVal" style="color:var(--amber);font-weight:600;">NULL</span>
+          </div>
+          <div class="ptr-item" style="margin-left:auto;">
+            <span style="font-size:10px;letter-spacing:1px;color:var(--text-dim)">ESTADO:</span>
+            <span id="stateIndicator" class="state-pill state-ok">VACÍA</span>
+          </div>
+        </div>
+
+        <!-- Log -->
+        <div class="log-panel" id="logPanel">
+          <div class="log-entry">
+            <span class="log-time">00:00:00</span>
+            <span class="log-op" style="color:var(--text-dim)">INIT</span>
+            <span class="log-msg">Cola FIFO inicializada — capacidad: <span id="logCap">8</span></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Operations History Table -->
+      <div class="ops-table">
+        <div class="ops-table-header">
+          <div class="dot"></div>
+          HISTORIAL DE OPERACIONES
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Operación</th>
+              <th>Valor</th>
+              <th>Resultado</th>
+              <th>Size Anterior</th>
+              <th>Size Posterior</th>
+              <th>Tiempo (ms)</th>
+              <th>Estado</th>
+            </tr>
+          </thead>
+          <tbody id="opsBody"></tbody>
+        </table>
+      </div>
+
+      <!-- Simulation progress -->
+      <div class="sim-progress" id="simProgress">
+        <div style="font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:1px;color:var(--text-dim)">EJECUTANDO SIMULACIÓN...</div>
+        <div class="sim-bar-wrap"><div class="sim-bar-fill" id="simBarFill" style="width:0%"></div></div>
+      </div>
+    </div>
+
+    <!-- RIGHT METRICS -->
+    <div class="metrics-col">
+
+      <!-- Live Metrics -->
+      <div class="metric-card">
+        <div class="mc-title">📊 Métricas en Vivo</div>
+        <div class="big-stats">
+          <div class="big-stat">
+            <span class="num" id="m-size">0</span>
+            <span class="lbl">Tamaño Actual</span>
+          </div>
+          <div class="big-stat">
+            <span class="num" id="m-ops" style="color:var(--amber)">0</span>
+            <span class="lbl">Total Ops</span>
+          </div>
+        </div>
+        <div class="mc-row">
+          <span class="mc-key">Enqueue realizados</span>
+          <span class="mc-val g" id="m-enq">0</span>
+        </div>
+        <div class="mc-row">
+          <span class="mc-key">Dequeue realizados</span>
+          <span class="mc-val a" id="m-deq">0</span>
+        </div>
+        <div class="mc-row">
+          <span class="mc-key">Operaciones fallidas</span>
+          <span class="mc-val r" id="m-fail">0</span>
+        </div>
+        <div class="mc-row">
+          <span class="mc-key">Puntero FRONT</span>
+          <span class="mc-val g" id="m-front">NULL</span>
+        </div>
+        <div class="mc-row">
+          <span class="mc-key">Puntero REAR</span>
+          <span class="mc-val a" id="m-rear">NULL</span>
+        </div>
+      </div>
+
+      <!-- Complexity -->
+      <div class="metric-card">
+        <div class="mc-title">⚙️ Complejidad Algorítmica</div>
+        <div class="cx-grid">
+          <div class="cx-box">
+            <div class="cx-op">Enqueue</div>
+            <div class="cx-val" style="color:var(--green)">O(1)</div>
+          </div>
+          <div class="cx-box">
+            <div class="cx-op">Dequeue</div>
+            <div class="cx-val" style="color:var(--green)">O(1)</div>
+          </div>
+          <div class="cx-box">
+            <div class="cx-op">Peek/Front</div>
+            <div class="cx-val" style="color:var(--green)">O(1)</div>
+          </div>
+          <div class="cx-box">
+            <div class="cx-op">Búsqueda</div>
+            <div class="cx-val" style="color:var(--red)">O(n)</div>
+          </div>
+          <div class="cx-box" style="grid-column:1/-1">
+            <div class="cx-op">Espacio Total</div>
+            <div class="cx-val" style="color:var(--blue)">O(n)</div>
+          </div>
+        </div>
+        <div class="mc-row">
+          <span class="mc-key">Estructura interna</span>
+          <span class="mc-val b">Lista enlazada</span>
+        </div>
+        <div class="mc-row">
+          <span class="mc-key">Política de acceso</span>
+          <span class="mc-val g">FIFO</span>
+        </div>
+        <div class="mc-row">
+          <span class="mc-key">Acceso aleatorio</span>
+          <span class="mc-val r">No soportado</span>
+        </div>
+      </div>
+
+      <!-- Performance Metrics -->
+      <div class="metric-card">
+        <div class="mc-title">⚡ Rendimiento</div>
+        <div class="mc-row">
+          <span class="mc-key">Tiempo Enqueue promedio</span>
+          <span class="mc-val g" id="m-tavg-enq">— ms</span>
+        </div>
+        <div class="mc-row">
+          <span class="mc-key">Tiempo Dequeue promedio</span>
+          <span class="mc-val a" id="m-tavg-deq">— ms</span>
+        </div>
+        <div class="mc-row">
+          <span class="mc-key">Tiempo total acumulado</span>
+          <span class="mc-val b" id="m-ttotal">0.000 ms</span>
+        </div>
+        <div class="mc-row">
+          <span class="mc-key">Throughput</span>
+          <span class="mc-val p" id="m-throughput">— ops/s</span>
+        </div>
+        <div class="mc-row">
+          <span class="mc-key">Tiempo min. operación</span>
+          <span class="mc-val g" id="m-tmin">— ms</span>
+        </div>
+        <div class="mc-row">
+          <span class="mc-key">Tiempo max. operación</span>
+          <span class="mc-val r" id="m-tmax">— ms</span>
+        </div>
+      </div>
+
+      <!-- Utilization -->
+      <div class="metric-card">
+        <div class="mc-title">📈 Utilización de Capacidad</div>
+        <div class="util-bar-wrap">
+          <div class="util-label-row">
+            <span>0%</span>
+            <span id="utilPct">0%</span>
+            <span id="utilCap">100%</span>
+          </div>
+          <div class="util-track">
+            <div class="util-fill" id="utilFill" style="width:0%"></div>
+          </div>
+        </div>
+        <div class="mc-row" style="margin-top:12px;">
+          <span class="mc-key">Tamaño actual / Capacidad</span>
+          <span class="mc-val" id="m-cap-ratio">0 / 8</span>
+        </div>
+        <div class="mc-row">
+          <span class="mc-key">Tamaño máximo alcanzado</span>
+          <span class="mc-val g" id="m-maxsize">0</span>
+        </div>
+        <div class="mc-row">
+          <span class="mc-key">Overflows (cola llena)</span>
+          <span class="mc-val r" id="m-overflow">0</span>
+        </div>
+        <div class="mc-row">
+          <span class="mc-key">Underflows (cola vacía)</span>
+          <span class="mc-val r" id="m-underflow">0</span>
+        </div>
+
+        <!-- Mini throughput chart -->
+        <div style="margin-top:12px;">
+          <div style="font-family:'IBM Plex Mono',monospace;font-size:9px;letter-spacing:2px;color:var(--text-dim);margin-bottom:6px;">ACTIVIDAD (últimas 10 ops)</div>
+          <div class="tp-chart" id="tpChart"></div>
+          <div style="display:flex;gap:16px;margin-top:6px;">
+            <span style="font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--green-dim)">█ ENQ</span>
+            <span style="font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--amber)">█ DEQ</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════
+// FIFO QUEUE IMPLEMENTATION
+// ═══════════════════════════════════════════════
+class Node {
+  constructor(val) { this.val = val; this.next = null; }
+}
+
+class FIFOQueue {
+  constructor(capacity=8) {
+    this.front = null;
+    this.rear  = null;
+    this.size  = 0;
+    this.capacity = capacity;
+  }
+  isEmpty()  { return this.size === 0; }
+  isFull()   { return this.size >= this.capacity; }
+  peek()     { return this.front ? this.front.val : null; }
+
+  enqueue(val) {
+    if (this.isFull()) return { ok:false, reason:'OVERFLOW — Cola llena' };
+    const t0 = performance.now();
+    const node = new Node(val);
+    if (!this.rear) { this.front = this.rear = node; }
+    else { this.rear.next = node; this.rear = node; }
+    this.size++;
+    const elapsed = performance.now() - t0;
+    return { ok:true, elapsed };
+  }
+
+  dequeue() {
+    if (this.isEmpty()) return { ok:false, reason:'UNDERFLOW — Cola vacía' };
+    const t0 = performance.now();
+    const val = this.front.val;
+    this.front = this.front.next;
+    if (!this.front) this.rear = null;
+    this.size--;
+    const elapsed = performance.now() - t0;
+    return { ok:true, val, elapsed };
+  }
+
+  toArray() {
+    const arr = []; let cur = this.front;
+    while (cur) { arr.push(cur.val); cur = cur.next; }
+    return arr;
+  }
+}
+
+// ═══════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════
+let q = new FIFOQueue(8);
+let opCount    = 0;
+let enqCount   = 0;
+let deqCount   = 0;
+let failCount  = 0;
+let overflow   = 0;
+let underflow  = 0;
+let maxSize    = 0;
+let totalTime  = 0;
+let enqTimes   = [];
+let deqTimes   = [];
+let minTime    = Infinity;
+let maxTime    = 0;
+let startTime  = performance.now();
+let actHistory = []; // 'e' or 'd' last 10
+
+let opsLog = [];
+
+// ═══════════════════════════════════════════════
+// UI HELPERS
+// ═══════════════════════════════════════════════
+function ts() {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')}`;
+}
+
+function addLog(opClass, op, msg) {
+  const panel = document.getElementById('logPanel');
+  const div = document.createElement('div');
+  div.className = 'log-entry';
+  div.innerHTML = `<span class="log-time">${ts()}</span><span class="log-op ${opClass}">${op}</span><span class="log-msg">${msg}</span>`;
+  panel.appendChild(div);
+  panel.scrollTop = panel.scrollHeight;
+}
+
+function renderQueue() {
+  const track = document.getElementById('queueTrack');
+  const arr = q.toArray();
+
+  // clear nodes (keep empty msg)
+  track.innerHTML = '';
+
+  if (arr.length === 0) {
+    track.innerHTML = '<div class="queue-empty">[ COLA VACÍA — Ingresa elementos para comenzar ]</div>';
+  } else {
+    arr.forEach((val, i) => {
+      const isFront = i === 0;
+      const isRear  = i === arr.length - 1;
+
+      if (i > 0) {
+        const arrow = document.createElement('div');
+        arrow.className = 'node-arrow';
+        track.appendChild(arrow);
+      }
+
+      const node = document.createElement('div');
+      node.className = 'queue-node';
+
+      const box = document.createElement('div');
+      box.className = `node-box${isFront ? ' is-front' : ''}${isRear ? ' is-rear' : ''}`;
+
+      if (isFront) {
+        const ptr = document.createElement('div');
+        ptr.className = 'node-ptr ptr-front';
+        ptr.textContent = 'FRONT';
+        box.appendChild(ptr);
+      }
+      if (isRear && arr.length > 1) {
+        const ptr = document.createElement('div');
+        ptr.className = 'node-ptr ptr-rear';
+        ptr.style.top = 'auto'; ptr.style.bottom = '-20px';
+        ptr.textContent = 'REAR';
+        box.appendChild(ptr);
+      }
+      if (arr.length === 1) {
+        const ptr = document.createElement('div');
+        ptr.className = 'node-ptr ptr-rear';
+        ptr.style.top = 'auto'; ptr.style.bottom = '-20px';
+        ptr.textContent = 'FRONT=REAR';
+        box.appendChild(ptr);
+      }
+
+      const valEl = document.createElement('div');
+      valEl.className = 'node-val';
+      valEl.textContent = val;
+
+      const idxEl = document.createElement('div');
+      idxEl.className = 'node-idx';
+      idxEl.textContent = `[${i}]`;
+
+      box.appendChild(valEl); box.appendChild(idxEl);
+      node.appendChild(box);
+      track.appendChild(node);
+    });
+  }
+
+  // Update pointers
+  const frontV = q.front ? q.front.val : 'NULL';
+  const rearV  = q.rear  ? q.rear.val  : 'NULL';
+  document.getElementById('frontVal').textContent = frontV;
+  document.getElementById('rearVal').textContent  = rearV;
+  document.getElementById('m-front').textContent  = frontV;
+  document.getElementById('m-rear').textContent   = rearV;
+  document.getElementById('sizeBadge').textContent = `SIZE: ${q.size}`;
+
+  // State indicator
+  const si = document.getElementById('stateIndicator');
+  if (q.isEmpty())      { si.className='state-pill state-ok';  si.textContent='VACÍA'; }
+  else if (q.isFull())  { si.className='state-pill state-err'; si.textContent='LLENA'; }
+  else                  { si.className='state-pill state-warn';si.textContent='ACTIVA'; }
+}
+
+function updateMetrics() {
+  document.getElementById('m-size').textContent  = q.size;
+  document.getElementById('m-ops').textContent   = opCount;
+  document.getElementById('m-enq').textContent   = enqCount;
+  document.getElementById('m-deq').textContent   = deqCount;
+  document.getElementById('m-fail').textContent  = failCount;
+  document.getElementById('m-overflow').textContent  = overflow;
+  document.getElementById('m-underflow').textContent = underflow;
+  document.getElementById('m-maxsize').textContent   = maxSize;
+  document.getElementById('m-ttotal').textContent    = totalTime.toFixed(4) + ' ms';
+
+  const cap = q.capacity === 999 ? '∞' : q.capacity;
+  document.getElementById('m-cap-ratio').textContent = `${q.size} / ${cap}`;
+  document.getElementById('utilCap').textContent = '100%';
+
+  const pct = q.capacity === 999 ? 0 : Math.round((q.size / q.capacity) * 100);
+  document.getElementById('utilPct').textContent = pct + '%';
+  document.getElementById('utilFill').style.width = pct + '%';
+
+  if (enqTimes.length > 0) {
+    const avg = enqTimes.reduce((a,b)=>a+b,0)/enqTimes.length;
+    document.getElementById('m-tavg-enq').textContent = avg.toFixed(4) + ' ms';
+  }
+  if (deqTimes.length > 0) {
+    const avg = deqTimes.reduce((a,b)=>a+b,0)/deqTimes.length;
+    document.getElementById('m-tavg-deq').textContent = avg.toFixed(4) + ' ms';
+  }
+  document.getElementById('m-tmin').textContent = minTime === Infinity ? '— ms' : minTime.toFixed(4) + ' ms';
+  document.getElementById('m-tmax').textContent = maxTime === 0 ? '— ms' : maxTime.toFixed(4) + ' ms';
+
+  const elapsed = (performance.now() - startTime) / 1000;
+  const tp = elapsed > 0 ? (opCount / elapsed).toFixed(1) : '—';
+  document.getElementById('m-throughput').textContent = tp + ' ops/s';
+
+  // Activity chart
+  const chart = document.getElementById('tpChart');
+  const last10 = actHistory.slice(-10);
+  chart.innerHTML = '';
+  for (let i = 0; i < 10; i++) {
+    const b = document.createElement('div');
+    b.className = 'tp-bar';
+    if (last10[i]) {
+      b.classList.add(last10[i] === 'e' ? 'enq' : 'deq');
+      b.style.height = (40 + Math.random()*20) + 'px';
+    } else {
+      b.style.height = '4px';
+      b.style.background = 'var(--border)';
+    }
+    chart.appendChild(b);
+  }
+}
+
+function addOpsRow(op, val, result, sizeBefore, sizeAfter, elapsed, ok) {
+  opCount++;
+  opsLog.push({ op, val, result, sizeBefore, sizeAfter, elapsed, ok });
+  const tbody = document.getElementById('opsBody');
+  const tr = document.createElement('tr');
+  const opClass = ok ? (op==='ENQUEUE' ? 'td-enq' : 'td-deq') : 'td-err';
+  const stateHtml = ok
+    ? `<span class="state-pill state-ok">OK</span>`
+    : `<span class="state-pill state-err">ERROR</span>`;
+  tr.innerHTML = `
+    <td>${opCount}</td>
+    <td class="${opClass}">${op}</td>
+    <td>${val ?? '—'}</td>
+    <td>${result}</td>
+    <td>${sizeBefore}</td>
+    <td>${sizeAfter}</td>
+    <td>${elapsed ? elapsed.toFixed(4) : '—'}</td>
+    <td>${stateHtml}</td>
+  `;
+  tbody.appendChild(tr);
+  tbody.parentElement.parentElement.scrollTop = tbody.scrollHeight;
+
+  if (elapsed) {
+    totalTime += elapsed;
+    if (elapsed < minTime) minTime = elapsed;
+    if (elapsed > maxTime) maxTime = elapsed;
+  }
+  if (q.size > maxSize) maxSize = q.size;
+}
+
+// ═══════════════════════════════════════════════
+// OPERATIONS
+// ═══════════════════════════════════════════════
+function enqueue(valArg) {
+  const input = document.getElementById('inputVal');
+  const raw = valArg !== undefined ? String(valArg) : input.value.trim();
+  if (!raw) { addLog('err','ERROR','Ingresa un valor para encolar'); return; }
+
+  const cap = parseInt(document.getElementById('maxCap').value);
+  if (q.capacity !== cap) { q.capacity = cap; document.getElementById('logCap').textContent = cap; }
+
+  const sizeBefore = q.size;
+  const result = q.enqueue(raw);
+
+  if (result.ok) {
+    enqCount++;
+    enqTimes.push(result.elapsed);
+    actHistory.push('e');
+    addLog('enq','ENQUEUE',`Valor "${raw}" agregado al REAR — tiempo: ${result.elapsed.toFixed(4)}ms`);
+    addOpsRow('ENQUEUE', raw, `Encolado en pos [${q.size-1}]`, sizeBefore, q.size, result.elapsed, true);
+  } else {
+    failCount++; overflow++;
+    addLog('err','OVERFLOW', result.reason);
+    addOpsRow('ENQUEUE', raw, result.reason, sizeBefore, q.size, null, false);
+  }
+
+  input.value = '';
+  renderQueue();
+  updateMetrics();
+}
+
+function dequeue() {
+  const sizeBefore = q.size;
+  const result = q.dequeue();
+
+  if (result.ok) {
+    deqCount++;
+    deqTimes.push(result.elapsed);
+    actHistory.push('d');
+    addLog('deq','DEQUEUE',`Valor "${result.val}" removido del FRONT — tiempo: ${result.elapsed.toFixed(4)}ms`);
+    addOpsRow('DEQUEUE', result.val, `Removido desde FRONT`, sizeBefore, q.size, result.elapsed, true);
+  } else {
+    failCount++; underflow++;
+    addLog('err','UNDERFLOW', result.reason);
+    addOpsRow('DEQUEUE', '—', result.reason, sizeBefore, q.size, null, false);
+  }
+
+  renderQueue();
+  updateMetrics();
+}
+
+function resetQueue() {
+  const cap = parseInt(document.getElementById('maxCap').value);
+  q = new FIFOQueue(cap);
+  opCount=enqCount=deqCount=failCount=overflow=underflow=maxSize=0;
+  totalTime=0; enqTimes=[]; deqTimes=[]; minTime=Infinity; maxTime=0;
+  actHistory=[]; opsLog=[];
+  startTime = performance.now();
+
+  document.getElementById('opsBody').innerHTML = '';
+  document.getElementById('logPanel').innerHTML = `
+    <div class="log-entry">
+      <span class="log-time">${ts()}</span>
+      <span class="log-op" style="color:var(--text-dim)">RESET</span>
+      <span class="log-msg">Cola reiniciada — capacidad: ${cap === 999 ? 'Sin límite' : cap}</span>
+    </div>`;
+  renderQueue();
+  updateMetrics();
+}
+
+async function runSimulation() {
+  const simType = document.getElementById('simType').value;
+  const prog = document.getElementById('simProgress');
+  prog.style.display = 'block';
+
+  let ops = [];
+  const cap = q.capacity === 999 ? 20 : q.capacity;
+
+  if (simType === 'random10') {
+    for (let i=0;i<10;i++) ops.push(Math.random()>0.45?{t:'e',v:rndVal()}:{t:'d'});
+  } else if (simType === 'random20') {
+    for (let i=0;i<20;i++) ops.push(Math.random()>0.45?{t:'e',v:rndVal()}:{t:'d'});
+  } else if (simType === 'fill') {
+    for (let i=0;i<cap;i++) ops.push({t:'e',v:rndVal()});
+  } else {
+    for (let i=0;i<50;i++) ops.push(Math.random()>0.4?{t:'e',v:rndVal()}:{t:'d'});
+  }
+
+  for (let i=0;i<ops.length;i++) {
+    document.getElementById('simBarFill').style.width = ((i+1)/ops.length*100)+'%';
+    if (ops[i].t==='e') enqueue(ops[i].v); else dequeue();
+    await sleep(220);
+  }
+  prog.style.display = 'none';
+}
+
+function rndVal() {
+  const pool = ['A1','B2','C3','D4','E5','F6','G7','H8','X9','Y0',
+                '42','73','11','99','55','31','88','17','66','24',
+                'AA','BB','CC','DD','EE','FF','GG','HH','II','JJ'];
+  return pool[Math.floor(Math.random()*pool.length)];
+}
+
+function sleep(ms) { return new Promise(r=>setTimeout(r,ms)); }
+
+// Enter key to enqueue
+document.getElementById('inputVal').addEventListener('keydown', e => {
+  if (e.key==='Enter') enqueue();
+});
+
+// Update capacity on change
+document.getElementById('maxCap').addEventListener('change', () => {
+  const cap = parseInt(document.getElementById('maxCap').value);
+  q.capacity = cap;
+  document.getElementById('logCap').textContent = cap === 999 ? 'Sin límite' : cap;
+  updateMetrics();
+});
+
+// Initial render
+renderQueue();
+updateMetrics();
+</script>
+</body>
+</html>
